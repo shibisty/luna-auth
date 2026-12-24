@@ -2,6 +2,8 @@
 package routes
 
 import (
+	"net/http"
+
 	"fullstack"
 	"fullstack/env"
 	"fullstack/web"
@@ -34,6 +36,9 @@ func API(app *fullstack.App, v keys.Verifier, serviceToken string) {
 
 	app.Router.Group("/v1", func(r *web.Router) {
 		r.Use(keys.CORS())
+		// Browsers' preflights: without a route of their own the router answers
+		// OPTIONS with 405 before keys.CORS (group middleware) runs.
+		r.Handle(http.MethodOptions, "/{path...}", func(c *web.Ctx) error { return c.NoContent() })
 		// Ping tells a client which application its key belongs to.
 		r.Get("/ping", func(c *web.Ctx) error {
 			k, _ := keys.FromContext(c.Context())
@@ -47,6 +52,7 @@ func API(app *fullstack.App, v keys.Verifier, serviceToken string) {
 		r.Post("/tokens/verify", api.Verify, login).Name("v1.verify")
 		r.Get("/me", api.Me, login).Name("v1.me")
 		r.Get("/me/data", api.MyData, login).Name("v1.me.data")
+		r.Patch("/me/data", api.PatchMyData, login)
 		r.Get("/me/data/{key}", api.MyDataKey, login)
 		r.Post("/password/forgot", api.Forgot, login).Name("v1.password.forgot")
 		r.Post("/password/reset", api.Reset, login).Name("v1.password.reset")
@@ -65,7 +71,10 @@ func API(app *fullstack.App, v keys.Verifier, serviceToken string) {
 
 	// The dashboard's administration of an application's users. nginx does
 	// not expose /internal/; the dashboard calls it over the service network.
+	// luna-pages verifies the access tokens of a site's visitors here (pages
+	// only for signed-in users) with the same service token.
 	app.Router.Group("/internal/v1/apps/{app}", func(r *web.Router) {
+		r.Post("/tokens/verify", api.Verify)
 		r.Get("/users", api.ListUsers).Name("internal.users")
 		r.Post("/users", api.CreateUser)
 		r.Get("/users/{id}", api.ShowUser)

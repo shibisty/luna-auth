@@ -26,7 +26,8 @@ An API-only [fullstack](https://github.com/shibisty/fullstack.go) application on
 | `GET /v1/users/{id}/data`, `GET /v1/users/{id}/data/{key}` | `auth:data.read` | the application's data about the user: `{"data": {key: value}}`, one `{key, value, created_at, updated_at}` |
 | `PUT /v1/users/{id}/data/{key}` `{value}`, `DELETE /v1/users/{id}/data/{key}` | `auth:data.write` | set (201 new key, 200 changed), delete (204) |
 | `PATCH /v1/users/{id}/data` `{data: {key: value\|null}}` | `auth:data.write` | set several and delete the `null` ones, all or nothing |
-| `GET /v1/me/data`, `GET /v1/me/data/{key}` + `Authorization: Bearer <access>` | `auth:login` | the user reads their own data (read-only) |
+| `GET /v1/me/data`, `GET /v1/me/data/{key}` + `Authorization: Bearer <access>` | `auth:login` | the user reads their own data |
+| `PATCH /v1/me/data` + `Authorization: Bearer <access>` | `auth:login` | the user sets or deletes their own `profile.*` values (a site's profile form); other keys are refused |
 | `GET /v1/ping`, `GET /healthz` | `auth:login`, none | which application a key belongs to; liveness |
 
 A login answers `{user, access_token, refresh_token, token_type: "Bearer", expires_in}` with
@@ -45,7 +46,9 @@ The dashboard manages an application's users and their data through the **intern
 `/internal/v1/apps/{app}/users…` (list with `q`, create without a login, get, change, delete;
 the same data operations), with the service token `LUNA_DASHBOARD_TOKEN` in
 `Authorization: Bearer`. The application comes from the path, so the dashboard checks the
-developer's ownership first; nginx does not route `/internal/`.
+developer's ownership first; nginx does not route `/internal/`. luna-pages uses the same token for
+`POST /internal/v1/apps/{app}/tokens/verify`: it checks a site visitor's access token before it gives
+out a page only for signed-in users.
 
 ```bash
 curl -H "X-API-Key: sk_live_…" -H "Content-Type: application/json" \

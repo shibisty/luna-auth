@@ -53,7 +53,7 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 		case "/openapi.yaml", "/docs", "/internal/openapi.yaml", "/internal/docs":
 			continue
 		}
-		if r.Method == "HEAD" {
+		if r.Method == "HEAD" || r.Method == "OPTIONS" { // preflights are not operations
 			continue
 		}
 		if strings.HasPrefix(r.Path, "/internal/") {

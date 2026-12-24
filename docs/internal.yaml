@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Luna Auth internal API
   version: 0.1.0
-  summary: The dashboard's administration of an application's users and their data.
+  summary: The dashboard's administration of an application's users and their data, and token checks for luna-pages.
   description: |
     Called by luna-dashboard only, over the service network: nginx does not route `/internal/`.
     Every request carries the dashboard's service token (`LUNA_DASHBOARD_TOKEN`, the secret
@@ -11,6 +11,9 @@ info:
 
     The bodies and answers are those of the public API's administration and data operations
     (`/openapi.yaml`), plus `POST …/users`, which creates a user without logging them in.
+
+    luna-pages calls `POST …/tokens/verify` with the same token (its `LUNA_AUTH_TOKEN`) to check
+    the access token of a site's visitor before it gives out a page only for signed-in users.
     Errors are `{"error": "…"}`; validation errors are `422` with `errors` by field.
   license:
     name: MIT
@@ -27,8 +30,48 @@ tags:
     description: The application's users.
   - name: data
     description: The application's data about a user (string values by key).
+  - name: tokens
+    description: The application's users' access tokens.
 
 paths:
+  /internal/v1/apps/{app}/tokens/verify:
+    parameters:
+      - $ref: "#/components/parameters/AppID"
+    post:
+      tags: [tokens]
+      summary: Verify an access token
+      description: |
+        Whether a user's access token is valid for the application and whose it is, as the public
+        `POST /v1/tokens/verify`. An invalid token is `200` with `active: false`.
+      operationId: internalVerifyToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: { type: string, maxLength: 4096, description: The access token. }
+              required: [token]
+      responses:
+        "200":
+          description: The verdict.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active: { type: boolean }
+                  sub: { type: string, format: uuid, description: The user's id (only when active). }
+                  exp: { type: integer, description: When the token expires, Unix seconds (only when active). }
+                  user: { type: object, description: The user (only when active), as in the public API. }
+                required: [active]
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422":
+          description: No token.
+          content:
+            application/json:
+              schema: { type: object }
   /internal/v1/apps/{app}/users:
     parameters:
       - $ref: "#/components/parameters/AppID"

@@ -3,6 +3,8 @@ package controllers
 import (
 	"errors"
 	"net/http"
+	"sort"
+	"strings"
 
 	"fullstack"
 	"fullstack-validation"
@@ -16,7 +18,8 @@ import (
 //
 // String values by key, per user (app/userdata). Servers read them with
 // auth:data.read and write them with auth:data.write; the user reads
-// their own with an access token (/v1/me/data).
+// their own with an access token (/v1/me/data) and changes the keys under
+// ProfilePrefix (PATCH /v1/me/data): the rest stays the application's.
 
 func (h API) data() (*userdata.Service, error) { return fullstack.Make[*userdata.Service](h.App) }
 
@@ -173,4 +176,48 @@ func (h API) MyDataKey(c *web.Ctx) error {
 		return err
 	}
 	return h.oneData(c, u)
+}
+
+// ProfilePrefix starts the keys of user data the user may change
+// themselves (a site's profile form): profile.name, profile.city…
+const ProfilePrefix = "profile."
+
+// PatchMyData is PATCH /v1/me/data {"data": {"profile.name": "…"|null}}:
+// the access token's user sets or deletes their own profile.* values (all
+// or nothing) and gets every value back. Other keys are refused: they are
+// the application's (plans, roles, tokens…).
+func (h API) PatchMyData(c *web.Ctx) error {
+	u, err := h.bearer(c)
+	if err != nil {
+		return err
+	}
+	if err := h.throttle(c, "profile"); err != nil {
+		return err
+	}
+	var in patchDataIn
+	if err := validation.Bind(c, &in); err != nil {
+		return err
+	}
+	if len(in.Data) > userdata.MaxKeys {
+		return invalid("data", "Too many keys in one request.")
+	}
+	var foreign []string
+	for k := range in.Data {
+		if !strings.HasPrefix(k, ProfilePrefix) || len(k) == len(ProfilePrefix) {
+			foreign = append(foreign, k)
+		}
+	}
+	if len(foreign) > 0 {
+		sort.Strings(foreign)
+		return invalid("data", "Only "+ProfilePrefix+"* keys can be changed with the user's token: "+strings.Join(foreign, ", ")+".")
+	}
+	svc, err := h.data()
+	if err != nil {
+		return err
+	}
+	entries, err := svc.Patch(c.Context(), u, in.Data)
+	if err != nil {
+		return dataError(err)
+	}
+	return c.JSON(http.StatusOK, dataJSON(entries))
 }

@@ -150,3 +150,54 @@ func TestInternalAPI(t *testing.T) {
 	in.Delete(shopBase + "/users/" + bob).AssertNoContent()
 	in.GetJSON(shopBase + "/users/" + bob).AssertNotFound()
 }
+
+// The user changes their own profile.* values (a site's profile form);
+// the application's other keys stay out of reach.
+func TestMyProfile(t *testing.T) {
+	w := newDataWorld(t)
+	shop := w.as(w.shop)
+	me := shop.WithToken(w.shopAccess)
+	writer := w.as(w.writer)
+	base := "/v1/users/" + w.shopUser + "/data"
+	writer.PutJSON(base+"/plan", map[string]any{"value": "pro"}).AssertCreated()
+
+	shop.PatchJSON("/v1/me/data", map[string]any{"data": map[string]any{"profile.name": "Ann"}}).AssertUnauthorized()
+	var all struct{ Data map[string]string }
+	me.PatchJSON("/v1/me/data", map[string]any{"data": map[string]any{"profile.name": "Ann", "profile.city": "Kyiv"}}).AssertOK().DecodeJSON(&all)
+	if all.Data["profile.name"] != "Ann" || all.Data["profile.city"] != "Kyiv" || all.Data["plan"] != "pro" {
+		t.Fatalf("after patch: %v", all.Data)
+	}
+	// Not the application's keys, not a bare prefix; nothing of a refused patch is written.
+	me.PatchJSON("/v1/me/data", map[string]any{"data": map[string]any{"profile.name": "Eve", "plan": "team"}}).
+		AssertUnprocessable().AssertJSONValidationErrors("data")
+	me.PatchJSON("/v1/me/data", map[string]any{"data": map[string]any{"profile.": "x"}}).AssertUnprocessable()
+	me.PatchJSON("/v1/me/data", map[string]any{"data": map[string]any{"profile.bad key": "x"}}).AssertUnprocessable()
+	me.GetJSON("/v1/me/data/profile.name").AssertOK().AssertJSONPath("value", "Ann")
+	writer.GetJSON(base+"/plan").AssertOK().AssertJSONPath("value", "pro")
+
+	me.PatchJSON("/v1/me/data", map[string]any{"data": map[string]any{"profile.city": nil}}).AssertOK().AssertJSONCount("data", 2)
+	me.GetJSON("/v1/me/data/profile.city").AssertNotFound()
+}
+
+// luna-pages checks a site visitor's access token with the service token.
+func TestInternalVerify(t *testing.T) {
+	w := newDataWorld(t)
+	path := "/internal/v1/apps/" + shopID + "/tokens/verify"
+	w.c.PostJSON(path, map[string]any{"token": w.shopAccess}).AssertUnauthorized()
+	w.internal.PostJSON(path, map[string]any{"token": w.shopAccess}).AssertOK().
+		AssertJSONPath("active", true).AssertJSONPath("sub", w.shopUser).AssertJSONPath("user.email", "ann@example.com")
+	w.internal.PostJSON(path, map[string]any{"token": "nope"}).AssertOK().AssertJSONPath("active", false)
+	// Another application's path: the token is not its.
+	w.internal.PostJSON("/internal/v1/apps/"+blogID+"/tokens/verify", map[string]any{"token": w.shopAccess}).AssertOK().AssertJSONPath("active", false)
+	w.internal.PostJSON(path, map[string]any{}).AssertUnprocessable()
+}
+
+// Browsers ask first (a site's sign-in window sends X-API-Key and JSON).
+func TestPreflight(t *testing.T) {
+	w := newDataWorld(t)
+	pre := w.c.WithHeader("Origin", "https://shop.example").WithHeader("Access-Control-Request-Method", "POST").
+		WithHeader("Access-Control-Request-Headers", "x-api-key, content-type")
+	for _, p := range []string{"/v1/users", "/v1/sessions", "/v1/me", "/v1/me/data", "/v1/tokens/refresh"} {
+		pre.Do("OPTIONS", p, nil, "").AssertNoContent().AssertHeader("Access-Control-Allow-Origin", "https://shop.example")
+	}
+}

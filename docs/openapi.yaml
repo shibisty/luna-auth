@@ -294,7 +294,7 @@ paths:
     get:
       tags: [data]
       summary: The user's own data
-      description: Read-only. Scope `auth:login` for the key, plus the user's access token.
+      description: Every value of the user. Scope `auth:login` for the key, plus the user's access token.
       operationId: myData
       security:
         - apiKey: []
@@ -311,6 +311,43 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "403": { $ref: "#/components/responses/KeyForbidden" }
+        "503": { $ref: "#/components/responses/KeysUnavailable" }
+    patch:
+      tags: [data]
+      summary: Change the user's own profile
+      description: |
+        The user sets (a string) or deletes (`null`) their own `profile.*` values, all or nothing,
+        for example from a site's profile form; other keys stay the application's and are refused
+        with `422`. Answers with every value afterwards. Scope `auth:login` for the key (a browser
+        key works), plus the user's access token. Limited like logins: 10 a minute per address.
+      operationId: patchMyData
+      security:
+        - apiKey: []
+          bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PatchDataRequest" }
+            example: { data: { profile.name: Ann, profile.city: null } }
+      responses:
+        "200":
+          description: The values by key, after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserData" }
+        "401":
+          description: No or an invalid key, a missing, invalid or expired access token, or a deleted user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403": { $ref: "#/components/responses/KeyForbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        "429":
+          description: Too many changes from this address; see Retry-After.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/KeysUnavailable" }
 
   /v1/me/data/{key}:
